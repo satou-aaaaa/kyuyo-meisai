@@ -80,6 +80,12 @@ const FIRST_DAY = '[["tedori|f","sashi|l","jumin|a-2","nenkin|p","hikaku|de"],["
   check("2か月のうちに19種類が全部出る・前の日と同じ5問の日が無い", cover.size === 19 && sameAsPrev === 0, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
   // 過去の日の問題を変えない：はじめの日の5問を控えと比べる（gen.js・BANK を変えたら、ここが落ちる）
   check("過去の日の問題が変わらない（第1回 2026-11-07 の5問と上級）", JSON.stringify([G.dailyTags("2026-11-07"), G.hardTags("2026-11-07")]) === FIRST_DAY, JSON.stringify([G.dailyTags("2026-11-07"), G.hardTags("2026-11-07")]));
+  { // 2026-12-24 からの上級は前の日の上級と同じ種類を出さない。12/23 までの日の上級は変えない（2026-12-22 磨く回：前は51%が前の日と同じ種類）
+    const kinds = (d) => G.hardTags(d).map((t) => G.BANK[t].kind), same = [];
+    for (let i = 1; i < 365 * 3; i++) { const d = new Date(Date.parse("2026-12-24") + i * 864e5).toISOString().slice(0, 10), y = new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10); if (kinds(d).some((k) => kinds(y).includes(k))) same.push(d); }
+    const old = G.hardTags("2026-12-23").join() + ";" + G.hardTags("2026-11-17").join();
+    check("上級は2026-12-24から前の日の上級と同じ種類を出さない・12/23までの日の上級は元のまま", same.length === 0 && old === "kazei|c,nencho|n1,hikaku|bc;shakai|k,nencho|n2,hikaku|dl", `${same.length}日・${old}`);
+  }
 }
 
 // ---- 2. ファイルの中身 ----
