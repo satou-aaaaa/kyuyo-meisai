@@ -88,6 +88,46 @@ const FIRST_DAY = '[["tedori|f","sashi|l","jumin|a-2","nenkin|p","hikaku|de"],["
   }
 }
 
+// 数の選び肢の偏り（2026-12-22 台帳：正解が大きさの真ん中に固定。真ん中を選ぶだけで、数の問題の74%が当たった）。
+// 2026-12-26 以降の日・練習・とことんは、考えちがいの典型（引き忘れ・折半のし忘れ・桁・ほかの料率・足す／引くのとりちがえ）から、正解より小さい数・大きい数の個数をでたらめに選ぶ（tag の終わりが「|2」）。
+// 付けない key（過去の日・保存済みの記録・復習）は今までの選び肢・日の問題のまま。値は直す前の gen.js で作った
+{
+  const NUMK = ["tedori", "sou", "sashi", "nenkin", "kenpo", "koyo", "kazei", "shakai", "kiso"], num = (t) => { const m = String(t).replace(/,/g, "").match(/\d+/g); return m && m.length === 1 ? +m[0] : NaN; };
+  const OLD_DAYS = `2026-11-07=tedori|f,sashi|l,jumin|a-2,nenkin|p,hikaku|de;shakai|c,kiso|k1,hyojun|t0
+2026-12-01=sou|i,zei|s0-1,kenpo|i,hikazei|b,kaigo2|a66;kiso|k1,shakai|l,hikaku|de
+2026-12-24=tedori|l,zei|s1-3,jumin|b,oriha|0-a,shakai|p;kiso|k1,hyojun|t2,kaigo2|a66
+2026-12-25=sashi|j,kojo|g-3,jumin|b,oriha|0-c,hyojun|t3;shakai|e,nencho|n0,hikaku|dl
+2026-12-26=zei|s0-2,kojo|k-3,kaigo|g,koyo|o,nencho|n1;kazei|f,kaigo2|a50,kiso|k1
+2026-12-27=zei|s1-3,sou|p,oriha|1-d,koyo|d,hikaku|de;hyojun|t1,shakai|p,nencho|n2
+2027-06-01=zei|t0-2,sou|j,nenkin|p,oriha|0-c,kazei|p;hyojun|t1,kiso|k2,nencho|n2`.split("\n");
+  const cut = (a) => a.map((t) => G.baseKey(t)).join(","), got = (d) => cut(G.dailyTags(d)) + ";" + cut(G.hardTags(d));
+  check("今日の5問・上級：「|2」を外すと、直す前と同じ問題（選び方を変えていない）", OLD_DAYS.every((l) => { const [d, v] = l.split("="); return got(d) === v; }), OLD_DAYS.map((l) => l.split("=")[0] + got(l.split("=")[0])).join(" | "));
+  check("今日の5問・上級：2026-12-26 より前は今まで通り（|2 なし）、以降の数の問いは |2 付き", OLD_DAYS.every((l) => { const d = l.split("=")[0], t = [...G.dailyTags(d), ...G.hardTags(d)]; return t.every((x) => (x.endsWith("|2")) === (d >= "2026-12-26" && NUMK.includes(G.BANK[x].kind) && G.BANK[G.baseKey(x) + "|2"] !== undefined)); }));
+  const OLD = { "tedori|f": ["69,518円", "256,082円", "325,600円"], "nenkin|c": ["10,980円", "43,920円", "21,960円"], "kenpo|b": ["10,835円", "11,298円", "21,670円"], "koyo|d": ["1,400円", "2,954円", "1,477円"], "kazei|p": ["286,809円", "297,609円", "336,400円"], "shakai|h": ["53,586円", "63,387円", "55,417円"], "kiso|k1": ["103万円", "55万円", "65万円"] };
+  check("付けない key（過去の日・保存した記録）の選び肢は今までと同じ", Object.entries(OLD).every(([t, o]) => JSON.stringify(G.make(t).opts) === JSON.stringify(o)), Object.keys(OLD).filter((t) => JSON.stringify(G.make(t).opts) !== JSON.stringify(OLD[t])).join(","));
+  const bad = [], at = { all: [0, 0, 0] }, per = {}; let tot = 0, nv = 0;
+  for (const k of NUMK) per[k] = [0, 0, 0];
+  for (const key of Object.keys(G.BANK)) {
+    const q = G.BANK[key]; if (!q.v2) continue; nv++;
+    const P = G.make(key), P0 = G.make(G.baseKey(key));
+    if (!P || P.ans !== P0.ans || P.scene !== P0.scene && JSON.stringify(P.scene) !== JSON.stringify(P0.scene) || P.why !== P0.why || P.opts.length !== 3 || new Set(P.opts).size !== 3 || P.opts.filter((o) => o === P.ans).length !== 1 || JSON.stringify(G.make(key)) !== JSON.stringify(P)) { bad.push(key + ":形"); continue; }
+    // 新しい事実を足さない：まちがいの数は、その問題が持つ考えちがいの候補（q.alt.c）のどれか
+    const f = q.alt.fmt || ((x) => x.toLocaleString("ja-JP") + "円"), okSet = new Set(q.alt.c.map(f));
+    for (const o of P.opts) if (o !== P.ans && !okSet.has(o)) bad.push(key + ":" + o);
+    if (!NUMK.includes(q.kind)) bad.push(key + ":数でない種類");
+    const v = P.opts.map(num), a = num(P.ans), r = v.filter((x) => x < a).length; if (v.some(isNaN)) { bad.push(key + ":数にならない"); continue; }
+    at.all[r]++; per[q.kind][r]++; tot++;
+  }
+  // 乱数の種で並びが変わっても偏らないよう、同じ問題を別の種（key の後ろ違い）で何度も作る代わりに、問題ごとの大小の数を見る：全体
+  const share = at.all.map((c) => c / tot);
+  check(`数の問いの正解が、小さい方・真ん中・大きい方に同じ割合で来る（${tot}問。小さい${at.all[0]}・真ん中${at.all[1]}・大きい${at.all[2]}。でたらめなら1/3ずつ）`, bad.length === 0 && share.every((x) => x > 0.2 && x < 0.45), bad.slice(0, 4).join(" ") + JSON.stringify(per));
+  check("数の問いの種類ごとにも（問題が3つの kiso を除く）、正解が小さい・真ん中・大きいのどこにも来る", NUMK.filter((k) => k !== "kiso").every((k) => per[k].every((c) => c > 0)), JSON.stringify(per));
+  // 乱数の違いでも偏らない：同じ問題を、選び肢の種だけ変えて何百回も作って、位置が3つとも出る
+  { const R = G.rng(7), rr = [0, 0, 0]; const q = G.BANK["nenkin|c|2"]; for (let i = 0; i < 600; i++) { const o = G.numOpts(q, R).map(num), a = num(q.ans); rr[o.filter((x) => x < a).length]++; } check(`1つの問題を何百回作っても正解の位置が偏らない（小さい${rr[0]}・真ん中${rr[1]}・大きい${rr[2]}）`, rr.every((c) => c > 100)); }
+  check("今日の5問・上級（3年分）のうち、2026-12-26 以降は数の問いが全部 |2 付き", (() => { let d = "2026-12-26"; for (let i = 0; i < 1100; i++) { for (const t of [...G.dailyTags(d), ...G.hardTags(d)]) if (!G.BANK[t] || (NUMK.includes(G.BANK[t].kind) && G.BANK[G.baseKey(t) + "|2"] && !t.endsWith("|2")) || (t.endsWith("|2") && !G.BANK[t].v2)) return false; d = new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10); } return true; })());
+  check("練習・とことんで出す問題は新しい形だけ（同じ問題が2つの形で並ばない）。今までの問題の数と同じ", G.ALL.length === Object.values(G.BANK).filter((q) => !q.v2).length && new Set(G.ALL.map(G.baseKey)).size === G.ALL.length && G.KINDS.every((k) => G.keysOf(k.id).every((t) => NUMK.includes(k.id) && G.BANK[t + "|2"] === undefined || !G.BANK[t].alt || G.BANK[t].v2)), G.ALL.length);
+}
+
 // ---- 2. ファイルの中身 ----
 const html = readFileSync(path.join(root, "index.html"), "utf8"), gen = readFileSync(path.join(root, "gen.js"), "utf8");
 // ひな形の写し（<!-- 名前:begin〜end -->）はゲームの言葉ではないので外し、Core.kofi・Core.KOFI は写す前の形にもどして見る（shared-workflows の sync-template が足した）

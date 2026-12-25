@@ -79,6 +79,10 @@
 
   const B = []; // BANK
   const add = (kind, id, q) => B.push({ key: kind + "|" + id, kind, ...q });
+  // 数の選び肢（2026-12-26 の日から）。考えちがいの典型（引き忘れ・折半のし忘れ・桁のまちがい・ほかの料率・足す／引くのとりちがえ）を、正解より小さいものと大きいものの両方用意する。
+  // 新しい事実は足さない（どれも、その問題の「なぜ」に書いた決まりを取りちがえた数）。alt を持つ問題は、あとで「|2」付きの key でも作る
+  const R0 = (x) => Math.round(x);
+  const alt = (a, lo, hi) => ({ a, c: [...lo, ...hi] });
   const near = (v, ds) => [v, ...ds.map((d) => v + d)].filter((x) => x > 0).map((x) => n(x) + "円");
 
   // ---- やさしい ----
@@ -95,6 +99,7 @@
     const c = calc(p);
     add("tedori", p.id, { scene: slip(p), text: "実際に口座に振り込まれる額はどれ？",
       opts: [n(c.net) + "円", n(c.gross) + "円", n(c.dsum) + "円"], ans: n(c.net) + "円", src: ["shinsha"],
+      alt: alt(c.net, [c.dsum, c.gross - 2 * c.dsum], [c.gross, c.gross - c.sha, c.gross + c.dsum]), // 控除合計を選ぶ・2回引く／引き忘れ・税か保険料の片方だけ引く・足してしまう
       why: `振り込まれるのは「差引支給額」です。総支給額${n(c.gross)}円から控除合計を引いた額です。` });
   });
   // 総支給額を足して出す
@@ -102,6 +107,7 @@
     const c = calc(p);
     add("sou", p.id, { scene: slip(p, ["総支給額", "控除合計", "差引支給額"]), text: "総支給額（？）はいくら？",
       opts: near(c.gross, [-p.tsu, p.tsu * 2 > 0 ? 10000 : 1000]), ans: n(c.gross) + "円", src: ["shinsha"],
+      alt: alt(c.gross, [c.gross - p.tsu, c.net, c.gross - p.ot], [c.gross + p.tsu, c.gross + p.ot]), // 通勤手当・残業手当を入れ忘れる・二重に足す／差引支給額を選ぶ
       why: `総支給額は「支給」の欄を全部足した額です。通勤手当も入ります。` });
   });
   // 差引支給額を出す
@@ -109,6 +115,7 @@
     const c = calc(p);
     add("sashi", p.id, { scene: slip(p, ["差引支給額"]), text: "差引支給額（？）はいくら？",
       opts: near(c.net, [c.dsum, -10000]), ans: n(c.net) + "円", src: ["shinsha"],
+      alt: alt(c.net, [c.dsum, c.net - c.dsum], [c.gross, c.gross - c.sha, c.gross - p.tax - p.ju]), // 控除合計を選ぶ・2回引く／引き忘れ・税か保険料の片方だけ引く
       why: `差引支給額＝総支給額${n(c.gross)}円−控除合計${n(c.dsum)}円です。` });
   });
   // 税金と保険を分ける
@@ -128,6 +135,7 @@
     const v = half(p.std, RATE.nenkin);
     add("nenkin", p.id, { scene: slip(p, ["厚生年金", "控除合計", "差引支給額"]), text: `厚生年金（？）はいくら？ 料率は18.3%で、会社と本人が半分ずつ払います。`,
       opts: near(v, [v, -Math.round(v / 2)]), ans: n(v) + "円", src: ["nenkin", "shinsha"],
+      alt: alt(v, [R0(v / 2), R0(v / 10), half(p.std, RATE.kenpo)], [v * 2, v * 10, half(calc(p).gross, RATE.nenkin)]), // 折半を2回する・桁・健康保険の率／折半し忘れ・桁・給料にかける
       why: `標準報酬月額${n(p.std)}円×18.3%÷2＝${n(v)}円。給料そのものでなく、標準報酬月額にかけます。` });
   });
   // 健康保険を計算する
@@ -135,6 +143,7 @@
     const v = half(p.std, RATE.kenpo);
     add("kenpo", p.id, { scene: slip(p, ["健康保険", "控除合計", "差引支給額"]), text: `健康保険（？）はいくら？ 料率は9.85%（東京・2026年度）で、半分ずつ払います。`,
       opts: near(v, [v, yen(calc(p).gross * RATE.kenpo / 100 / 2) - v || 500]), ans: n(v) + "円", src: ["kenpo", "kenpo2"],
+      alt: alt(v, [R0(v / 2), R0(v / 10), half(p.std, RATE.kaigo)], [v * 2, half(p.std, RATE.nenkin), yen(calc(p).gross * RATE.kenpo / 100 / 2)]), // 折半を2回する・桁・介護保険の率／折半し忘れ・厚生年金の率・給料にかける
       why: `標準報酬月額${n(p.std)}円×9.85%÷2＝${n(v)}円。会社も同じ額を払います。` });
   });
   // 雇用保険を計算する
@@ -142,6 +151,7 @@
     const c = calc(p), v = koyoOf(c.gross), wrong = koyoOf(p.std);
     add("koyo", p.id, { scene: slip(p, ["雇用保険", "控除合計", "差引支給額"]), text: `雇用保険（？）はいくら？ 本人の率は1,000分の5（2026年度・一般の事業）です。`,
       opts: [...new Set([v, wrong === v ? v + 100 : wrong, v * 2])].map((x) => n(x) + "円"), ans: n(v) + "円", src: ["koyo"],
+      alt: alt(v, [R0(v / 2), R0(v / 10)], [v * 2, R0(c.gross * 5 / 100), wrong === v ? v + 100 : wrong]), // 折半してしまう・桁／率を取りちがえる（1000分の5を100分の5）・標準報酬月額にかける
       why: `雇用保険料は、標準報酬月額でなく、その月の総支給額にかけます。${n(c.gross)}円×5/1000＝${n(v)}円。` });
   });
   // 介護保険はある？ない？
@@ -179,6 +189,7 @@
     const c = calc(p);
     add("kazei", p.id, { scene: slip(p), text: "所得税の税額表（月額表）で見る金額は？",
       opts: [c.kazei, c.gross - c.sha, c.gross - p.tsu].map((x) => n(x) + "円"), ans: n(c.kazei) + "円", src: ["zeigaku", "tsukin"],
+      alt: alt(c.kazei, [c.gross - p.tsu - 2 * c.sha, c.net, c.gross - p.tsu - c.dsum], [c.gross - c.sha, c.gross - p.tsu, c.gross]), // 保険料を2回引く・差引支給額・控除合計を引く／通勤手当か保険料を引き忘れ
       why: `総支給額から、かからない通勤手当と社会保険料（${n(c.sha)}円）を引いた額で表を見ます。` });
   });
   // 標準報酬月額の決まり方
@@ -209,6 +220,7 @@
     const c = calc(p);
     add("shakai", p.id, { scene: slip(p), text: "この月の社会保険料の合計はいくら？（所得税の計算で差し引かれます）",
       opts: [c.sha, c.sha + p.tax, c.sha - koyoOf(c.gross)].map((x) => n(x) + "円"), ans: n(c.sha) + "円", src: ["shakaikojo"],
+      alt: alt(c.sha, [c.sha - koyoOf(c.gross), c.sha - half(p.std, RATE.nenkin), c.sha - half(p.std, RATE.kenpo)], [c.sha + p.tax, c.dsum, c.sha + half(p.std, RATE.kenpo)]), // 保険料を1つ入れ忘れる／所得税・住民税を入れる・会社の分も足す
       why: `健康保険・${kaigoAge(p.age) ? "介護保険・" : ""}厚生年金・雇用保険を足すと${n(c.sha)}円。所得税・住民税は入りません。` });
   });
   // 基礎控除・給与所得控除（2025年分から）
@@ -218,7 +230,9 @@
     ["基礎控除・給与所得控除の見直しは、毎月の源泉徴収の税額表にいつから入った？", ["令和8年1月から", "令和7年1月から", "令和9年1月から"], "令和8年1月から", "令和7年分は年末調整で反映し、毎月の税額表は令和8年1月から新しくなりました。"],
     ["合計所得金額が655万円を超え2,350万円以下の人の基礎控除は？（令和7年分から）", ["58万円", "95万円", "0円"], "58万円", "基礎控除は合計所得金額で変わり、この段は58万円です。"],
   ];
-  KISO.forEach(([t, o, a, w], i) => add("kiso", "k" + i, { scene: { t: "q", text: t }, text: "", opts: o, ans: a, src: ["kiso"], why: w }));
+  const KALT = [[95, [48, 58], [103, 132]], [65, [55, 48], [95, 103]], [null], [58, [48, 55], [95, 103]]]; // 基礎控除・給与所得控除の、改正前の額と、この「基礎控除の見直し」の問いに今も出ている数（新しい額は足さない）。k2（いつから）は数の問いでない
+  KISO.forEach(([t, o, a, w], i) => add("kiso", "k" + i, { scene: { t: "q", text: t }, text: "", opts: o, ans: a, src: ["kiso"], why: w,
+    alt: KALT[i][0] ? { a: KALT[i][0], c: [...KALT[i][1], ...KALT[i][2]], fmt: (x) => x + "万円" } : undefined }));
   // 手取りが増えるのはどっち？（2人の明細を比べる）
   const PAIR = [["d", "l"], ["c", "m"], ["e", "n"], ["f", "g"], ["d", "e"], ["h", "p"], ["g", "p"], ["b", "c"], ["i", "j"]];
   PAIR.forEach(([x, y]) => {
@@ -252,32 +266,47 @@
     { id: "kiso", lv: 2, name: "基礎控除の見直し", look: "令和7年度の税制改正で変わりました。" },
     { id: "hikaku", lv: 2, name: "2人を比べる", look: "総支給額でなく、差引支給額を比べます。" },
   ];
+  // 数の問いは「|2」付きの key でも作る（2026-12-26 の日から。選び肢だけがちがう）。付けない key（過去の日・保存した記録・復習）は今までの選び肢のまま。
+  // keysOf（練習・とことん）は新しい形だけを返す。old は今までの形（中身は同じ問題）
+  B.filter((q) => q.alt).forEach((q) => { q.old = true; B.push({ ...q, key: q.key + "|2", old: false, v2: true }); });
   B.forEach((q) => { q.lv = KINDS.find((k) => k.id === q.kind).lv; });
   const BY = Object.fromEntries(KINDS.map((k) => [k.id, k]));
   const kindsOf = (lv) => KINDS.filter((k) => k.lv === lv).map((k) => k.id);
   const BANK = Object.fromEntries(B.map((q) => [q.key, q]));
-  const keysOf = (kind) => B.filter((q) => q.kind === kind).map((q) => q.key);
+  const keysOf = (kind) => B.filter((q) => q.kind === kind && !q.old).map((q) => q.key);
+  const ALL = B.filter((q) => !q.old).map((q) => q.key), baseKey = (t) => String(t).replace(/\|2$/, "");
+  const NUM_SINCE = "2026-12-26", sfx = (t, date) => (date >= NUM_SINCE && BANK[t + "|2"] ? t + "|2" : t); // 日付の種で決まる今日の5問・上級は NUM_SINCE から
 
   function seedOf(str) { let h = 2166136261; for (const ch of String(str)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const pickN = (R, arr, n) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, n); };
 
+  // part:wrongByRank:begin（shared-workflows の template/parts/data/wrongByRank.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function wrongByRank(R, ans, pool, n) { const u = [...new Set(pool)].filter((v) => v !== ans), lo = u.filter((v) => v < ans), hi = u.filter((v) => v > ans); if (lo.length + hi.length < n) return pickN(R, u, n); const a = Math.max(0, n - hi.length), b = Math.min(n, lo.length), r = a + Math.floor(R() * (b - a + 1)); return [...pickN(R, lo, r), ...pickN(R, hi, n - r)]; }
+  // part:wrongByRank:end
+  // 数の問いの選び肢（正解 + 考えちがい2つ）。正解との大小で、小さい方・大きい方の個数をでたらめに決める（正解が真ん中に固定されない）
+  function numOpts(q, R) {
+    const A = q.alt, f = A.fmt || ((x) => n(x) + "円"), ws = wrongByRank(R, A.a, A.c.filter((v) => v > 0), 2);
+    return [q.ans, ...ws.map(f)];
+  }
   // 1問を作る。tag は key（「種類|中身」）。選び肢は key の種で並べ替える（2択は並びのまま）
   function make(tag) {
     const q = BANK[tag]; if (!q) return null;
-    const k = BY[q.kind], opts = q.opts.length === 2 ? q.opts.slice() : pickN(rng(seedOf(tag)), q.opts, q.opts.length);
+    const R = rng(seedOf(tag)), k = BY[q.kind], os = q.v2 ? numOpts(q, R) : q.opts, opts = os.length === 2 ? os.slice() : pickN(R, os, os.length);
     return { tag, kind: q.kind, lv: k.lv, name: k.name, look: k.look, scene: q.scene, text: q.text || "", opts, ans: q.ans, why: q.why, src: q.src.map((s) => SRC[s]) };
   }
-  const pickKey = (R, kind) => { const ks = keysOf(kind); return ks[Math.floor(R() * ks.length)]; };
+  // 日付で決まる問題は今までの key の並びから選ぶ（並びを変えない）。「|2」は sfx が付ける
+  const pickKey = (R, kind) => { const ks = B.filter((q) => q.kind === kind && !q.v2).map((q) => q.key);
+    return ks[Math.floor(R() * ks.length)]; };
 
   // 今日の5問（やさしい2・ふつう2・むずかしい1）。種類は重ねない
-  function dailyTags(date) {
+  function dailyBase(date) {
     const R = rng(seedOf("day:" + date)), e = pickN(R, kindsOf(0), 2), m = pickN(R, kindsOf(1), 2), h = pickN(R, kindsOf(2), 1);
     return [...e, ...m, ...h].map((id) => pickKey(R, id));
   }
   // 上級の3問（むずかしいだけ・今日の5問のむずかしいとは別の種類）
   function hardOld(date) {
-    const dh = BANK[dailyTags(date)[4]].kind, R = rng(seedOf("hard:" + date)), h = pickN(R, kindsOf(2).filter((x) => x !== dh), 3);
+    const dh = BANK[dailyBase(date)[4]].kind, R = rng(seedOf("hard:" + date)), h = pickN(R, kindsOf(2).filter((x) => x !== dh), 3);
     return h.map((id) => pickKey(R, id));
   }
   // 2026-12-24 からの上級は、前の日の上級に出た種類を出さず、前の2日に出ていない種類を先に選ぶ（それより前の日は変えない）。
@@ -285,20 +314,22 @@
   // 7種類−今日の1−前の日の3 で、いつも3つ以上残る
   const NEW_HARD = "2026-12-24", hmemo = {};
   const dayAdd = (date, n) => new Date(Date.parse(date + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
-  function hardTags(date) {
+  function hardBase(date) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || isNaN(Date.parse(date)) || date < NEW_HARD) return hardOld(date);
     if (hmemo[date]) return hmemo[date].slice();
     let d = NEW_HARD; while (hmemo[d] && d < date) d = dayAdd(d, 1); // 覚えている日の次から、1日ずつ作る（前の日を呼び返さない）
     for (; d <= date; d = dayAdd(d, 1)) {
       const kOf = (x) => (x < NEW_HARD ? hardOld(x) : hmemo[x]).map((t) => BANK[t].kind);
       const y1 = new Set(kOf(dayAdd(d, -1))), y2 = new Set(kOf(dayAdd(d, -2)));
-      const dh = BANK[dailyTags(d)[4]].kind, R = rng(seedOf("hard:" + d));
+      const dh = BANK[dailyBase(d)[4]].kind, R = rng(seedOf("hard:" + d));
       const pool = pickN(R, kindsOf(2).filter((x) => x !== dh && !y1.has(x)), 7);
       hmemo[d] = [...pool.filter((x) => !y2.has(x)), ...pool.filter((x) => y2.has(x))].slice(0, 3).map((id) => pickKey(R, id));
     }
     return hmemo[date].slice();
   }
 
-  const G = { KINDS, BY, LV, SRC, RATE, PEOPLE, calc, kaigoAge, half, koyoOf, BANK, keysOf, kindsOf, seedOf, rng, make, dailyTags, hardTags, pickN };
+  const dailyTags = (date) => dailyBase(date).map((t) => sfx(t, date)), hardTags = (date) => hardBase(date).map((t) => sfx(t, date));
+
+  const G = { KINDS, BY, LV, SRC, RATE, PEOPLE, calc, kaigoAge, half, koyoOf, BANK, keysOf, ALL, baseKey, NUM_SINCE, kindsOf, seedOf, rng, make, dailyTags, hardTags, pickN, numOpts };
   if (typeof module !== "undefined" && module.exports) module.exports = G; else root.MEISAI = G;
 })(typeof self !== "undefined" ? self : this);
