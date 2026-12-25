@@ -1597,7 +1597,7 @@ const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const shuf = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // 種類を選んでから、その種類のまだ出していない問題を1つ取る（数の多い種類ばかりにならない）
 function drawFrom(kinds, n, used, prev) {
-  const q = {}; for (const k of kinds) q[k] = shuf(G.keysOf(k).filter((t) => !used.has(t)));
+  const q = {}; for (const k of kinds) q[k] = shuf(G.keysOf(k).filter((t) => !used.has(t) && !used.has(G.baseKey(t)))); // 前の形（|2 なし）で出した同じ問題も除く
   const out = [];
   for (let i = 0; i < n; i++) {
     let ks = kinds.filter((k) => q[k].length); if (!ks.length) break;
@@ -1607,7 +1607,7 @@ function drawFrom(kinds, n, used, prev) {
   return out;
 }
 function randomTags(lv, n) { return drawFrom(G.kindsOf(lv), n, new Set(), null); }
-const ALLKEYS = Object.keys(G.BANK);
+const ALLKEYS = G.ALL; // とことんで出す問題（数の問いは「|2」付きの新しい形だけ。今までの形は過去の日・保存した記録のため BANK に残る）
 // used：この回でもう出した問題。prev：直前の種類（続けない）
 function endlessList(used = new Set(), prev = null) {
   const out = [];
